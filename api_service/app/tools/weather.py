@@ -27,7 +27,3 @@ class WeatherTool(BaseTool):
             "humidity_percent": 45,
             "wind_kph": 10,
         }
-
-
-w_tool = WeatherTool()
-print(w_tool.get_definition())

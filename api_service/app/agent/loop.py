@@ -106,15 +106,12 @@ class AgentLoop:
 
             for tool_call in output.tool_calls:
                 logger.info(
-                    "Executing tool iteration={} tool={} tool_call_id={}",
-                    iteration,
+                    "Calling tool tool={} arguments={} tool_call_id={} "
+                    "iteration={}",
                     tool_call.name,
+                    json.dumps(tool_call.arguments, default=str),
                     tool_call.id,
-                )
-                logger.debug(
-                    "Tool arguments tool={} arguments={!r}",
-                    tool_call.name,
-                    tool_call.arguments,
+                    iteration,
                 )
                 tool_result = await self._execute_tool(tool_call)
                 logger.info(

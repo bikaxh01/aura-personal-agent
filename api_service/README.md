@@ -122,6 +122,19 @@ Controller (app/api/routes)
 
 Tool results are JSON-encoded; unknown or failing tools produce an error payload as the tool message so the LLM can recover.
 
+## Built-in Tools
+
+All tools extend `BaseTool` and are registered by `create_tool_registry()`:
+
+| Tool name | Class | Behavior |
+| --- | --- | --- |
+| `get_weather` | `WeatherTool` | Mocked weather for a city |
+| `calculate` | `CalculatorTool` | Safe arithmetic expression evaluation |
+| `get_current_time` | `CurrentTimeTool` | Current UTC date/time |
+| `web_search` | `SearchTool` | Mocked search results for a query |
+| `create_reminder` | `ReminderTool` | Mocked reminder creation |
+| `save_note` | `SaveNoteTool` | Mocked note saving |
+
 ## Configuration
 
 Settings live in `app/core/config.py` and are loaded with `pydantic-settings`.

@@ -10,13 +10,11 @@ from app.repositories.message_repository import MessageRepository
 from app.schemas.llm import LLMOutput, LLMOutputType
 from app.services.exceptions import ConversationNotFoundError, LLMGenerationError
 from app.services.message_service import MessageService
-from app.tools import ToolRegistry, WeatherTool
+from app.tools import ToolRegistry, create_tool_registry
 
 
 def _registry() -> ToolRegistry:
-    registry = ToolRegistry()
-    registry.register(WeatherTool())
-    return registry
+    return create_tool_registry()
 
 
 async def test_service_creates_user_message_and_returns_assistant_reply() -> None:

@@ -10,7 +10,7 @@ from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.message_repository import MessageRepository
 from app.services.conversation_service import ConversationService
 from app.services.message_service import MessageService
-from app.tools import ToolRegistry, WeatherTool
+from app.tools import ToolRegistry, create_tool_registry
 
 
 def get_conversation_repository(
@@ -43,9 +43,7 @@ async def get_llm_client() -> AsyncGenerator[LLMClient, None]:
 
 
 def get_tool_registry() -> ToolRegistry:
-    registry = ToolRegistry()
-    registry.register(WeatherTool())
-    return registry
+    return create_tool_registry()
 
 
 def get_message_service(

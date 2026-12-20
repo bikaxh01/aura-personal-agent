@@ -6,7 +6,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.models import Message, MessageRole
 from app.schemas.llm import LLMOutput, LLMOutputType, ToolCall
-from app.tools import WeatherTool
+from app.tools import create_tool_registry
 
 
 async def _create_conversation(client) -> dict:
@@ -47,7 +47,7 @@ async def test_create_message_returns_assistant_reply(client_and_app) -> None:
     assert fake_llm.calls == [
         [{"role": "user", "content": "Plan a weekend in Lisbon"}]
     ]
-    assert fake_llm.tools == [[WeatherTool().get_definition()]]
+    assert fake_llm.tools == [create_tool_registry().definitions()]
 
     session_factory: async_sessionmaker = test_app.state.session_factory
     async with session_factory() as session:
@@ -192,10 +192,8 @@ async def test_create_message_executes_tool_and_returns_final_reply(
     assert body["role"] == "assistant"
     assert body["content"] == "It is sunny in Lisbon."
     assert len(fake_llm.calls) == 2
-    assert fake_llm.tools == [
-        [WeatherTool().get_definition()],
-        [WeatherTool().get_definition()],
-    ]
+    expected_tools = create_tool_registry().definitions()
+    assert fake_llm.tools == [expected_tools, expected_tools]
     second_conversation = fake_llm.calls[1]
     assert second_conversation[1]["role"] == "assistant"
     assert second_conversation[1]["tool_calls"][0]["function"]["name"] == (
