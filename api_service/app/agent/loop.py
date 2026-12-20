@@ -1,14 +1,12 @@
 import json
-import logging
 from typing import Any
 
+from loguru import logger
 from openai.types.chat import ChatCompletionMessageParam
 
 from app.core.llm import LLMClient
 from app.schemas.llm import LLMOutput, LLMOutputType, ToolCall
 from app.tools.registry import ToolRegistry
-
-logger = logging.getLogger(__name__)
 
 
 class AgentLoop:
@@ -31,7 +29,7 @@ class AgentLoop:
         conversation: list[Any] = list(messages)
         tools = self.registry.definitions()
         logger.info(
-            "Starting agent loop messages=%d tools=%d max_iterations=%d",
+            "Starting agent loop messages={} tools={} max_iterations={}",
             len(conversation),
             len(tools),
             self.MAX_ITERATIONS,
@@ -39,7 +37,7 @@ class AgentLoop:
 
         for iteration in range(1, self.MAX_ITERATIONS + 1):
             logger.info(
-                "Agent iteration %d/%d: calling LLM with %d messages",
+                "Agent iteration {}/{}: calling LLM with {} messages",
                 iteration,
                 self.MAX_ITERATIONS,
                 len(conversation),
@@ -49,8 +47,8 @@ class AgentLoop:
                 tools=tools,
             )
             logger.info(
-                "LLM response iteration=%d type=%s content_length=%d "
-                "tool_calls=%d",
+                "LLM response iteration={} type={} content_length={} "
+                "tool_calls={}",
                 iteration,
                 output.type.value,
                 len(output.content or ""),
@@ -59,7 +57,7 @@ class AgentLoop:
 
             if output.type == LLMOutputType.ERROR:
                 logger.error(
-                    "Agent loop failed iteration=%d error=%s",
+                    "Agent loop failed iteration={} error={}",
                     iteration,
                     output.error,
                 )
@@ -67,7 +65,7 @@ class AgentLoop:
 
             if output.type != LLMOutputType.TOOL_CALL:
                 logger.info(
-                    "Agent loop completed iteration=%d type=%s",
+                    "Agent loop completed iteration={} type={}",
                     iteration,
                     output.type.value,
                 )
@@ -75,7 +73,7 @@ class AgentLoop:
 
             if not output.tool_calls:
                 logger.error(
-                    "Tool call response missing tool_calls iteration=%d",
+                    "Tool call response missing tool_calls iteration={}",
                     iteration,
                 )
                 return LLMOutput(
@@ -84,7 +82,7 @@ class AgentLoop:
                 )
 
             logger.info(
-                "Processing %d tool call(s) iteration=%d",
+                "Processing {} tool call(s) iteration={}",
                 len(output.tool_calls),
                 iteration,
             )
@@ -108,25 +106,25 @@ class AgentLoop:
 
             for tool_call in output.tool_calls:
                 logger.info(
-                    "Executing tool iteration=%d tool=%s tool_call_id=%s",
+                    "Executing tool iteration={} tool={} tool_call_id={}",
                     iteration,
                     tool_call.name,
                     tool_call.id,
                 )
                 logger.debug(
-                    "Tool arguments tool=%s arguments=%r",
+                    "Tool arguments tool={} arguments={!r}",
                     tool_call.name,
                     tool_call.arguments,
                 )
                 tool_result = await self._execute_tool(tool_call)
                 logger.info(
-                    "Tool finished tool=%s tool_call_id=%s result_length=%d",
+                    "Tool finished tool={} tool_call_id={} result_length={}",
                     tool_call.name,
                     tool_call.id,
                     len(tool_result),
                 )
                 logger.debug(
-                    "Tool result tool=%s result=%s",
+                    "Tool result tool={} result={}",
                     tool_call.name,
                     tool_result,
                 )
@@ -139,7 +137,7 @@ class AgentLoop:
                 )
 
         logger.error(
-            "Agent loop reached maximum iterations=%d",
+            "Agent loop reached maximum iterations={}",
             self.MAX_ITERATIONS,
         )
         return LLMOutput(
@@ -151,7 +149,7 @@ class AgentLoop:
         tool = self.registry.get(tool_call.name)
         if tool is None:
             logger.warning(
-                "Tool not found tool=%s tool_call_id=%s",
+                "Tool not found tool={} tool_call_id={}",
                 tool_call.name,
                 tool_call.id,
             )
@@ -161,7 +159,7 @@ class AgentLoop:
             result = await tool.execute(**tool_call.arguments)
         except Exception as exc:
             logger.exception(
-                "Tool execution failed tool=%s tool_call_id=%s",
+                "Tool execution failed tool={} tool_call_id={}",
                 tool_call.name,
                 tool_call.id,
             )

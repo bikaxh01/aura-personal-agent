@@ -35,6 +35,7 @@ class Settings(BaseSettings):
     host: str = "0.0.0.0"
     port: int = Field(default=8000, ge=1, le=65535)
     log_level: LogLevel = "INFO"
+    log_dir: Path = BASE_DIR / "logs"
 
     # Comma-separated values or a JSON array. NoDecode lets us support both.
     cors_origins: Annotated[list[str], NoDecode] = Field(

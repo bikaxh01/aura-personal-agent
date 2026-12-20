@@ -46,7 +46,10 @@ async def client_and_app(
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
 
-    test_app = create_app(Settings(_env_file=None), db_engine=engine)
+    test_app = create_app(
+        Settings(_env_file=None, log_dir=tmp_path / "logs"),
+        db_engine=engine,
+    )
     fake_llm = FakeLLMClient()
     test_app.state.fake_llm = fake_llm
 

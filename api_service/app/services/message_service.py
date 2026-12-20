@@ -1,5 +1,6 @@
-import logging
 from uuid import UUID
+
+from loguru import logger
 
 from app.agent import AgentLoop
 from app.core.llm import LLMClient
@@ -9,8 +10,6 @@ from app.repositories.message_repository import MessageRepository
 from app.schemas.llm import LLMOutputType
 from app.services.exceptions import ConversationNotFoundError, LLMGenerationError
 from app.tools import ToolRegistry
-
-logger = logging.getLogger(__name__)
 
 
 class MessageService:
@@ -35,22 +34,22 @@ class MessageService:
         content: str,
     ) -> Message:
         logger.info(
-            "Creating message conversation_id=%s",
+            "Creating message conversation_id={}",
             conversation_id,
         )
-        logger.debug("User message content=%r", content)
+        logger.debug("User message content={!r}", content)
 
         conversation = await self.conversation_repository.get_by_id(
             conversation_id
         )
         if conversation is None:
             logger.warning(
-                "Conversation not found conversation_id=%s",
+                "Conversation not found conversation_id={}",
                 conversation_id,
             )
             raise ConversationNotFoundError(conversation_id)
         logger.debug(
-            "Conversation found conversation_id=%s title=%r",
+            "Conversation found conversation_id={} title={!r}",
             conversation_id,
             conversation.title,
         )
@@ -61,7 +60,7 @@ class MessageService:
             content=content,
         )
         logger.info(
-            "Saved user message message_id=%s conversation_id=%s",
+            "Saved user message message_id={} conversation_id={}",
             user_message.id,
             conversation_id,
         )
@@ -70,7 +69,7 @@ class MessageService:
             conversation_id
         )
         logger.info(
-            "Loaded %d messages for conversation_id=%s",
+            "Loaded {} messages for conversation_id={}",
             len(messages),
             conversation_id,
         )
@@ -78,23 +77,23 @@ class MessageService:
             {"role": message.role.value, "content": message.content}
             for message in messages
         ]
-        logger.debug("Prepared LLM messages=%r", llm_messages)
+        logger.debug("Prepared LLM messages={!r}", llm_messages)
 
         output = await self.agent_loop.run(llm_messages)
         logger.info(
-            "Agent loop finished conversation_id=%s output_type=%s",
+            "Agent loop finished conversation_id={} output_type={}",
             conversation_id,
             output.type.value,
         )
         if output.type == LLMOutputType.ERROR or not output.content:
             error = output.error or "LLM returned an empty response"
             logger.error(
-                "LLM generation failed conversation_id=%s error=%s",
+                "LLM generation failed conversation_id={} error={}",
                 conversation_id,
                 error,
             )
             raise LLMGenerationError(error)
-        logger.debug("Assistant reply content=%r", output.content)
+        logger.debug("Assistant reply content={!r}", output.content)
 
         assistant_message = await self.message_repository.create(
             conversation_id=conversation_id,
@@ -102,7 +101,7 @@ class MessageService:
             content=output.content,
         )
         logger.info(
-            "Saved assistant message message_id=%s conversation_id=%s",
+            "Saved assistant message message_id={} conversation_id={}",
             assistant_message.id,
             conversation_id,
         )

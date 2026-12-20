@@ -18,6 +18,9 @@ wheels/
 *.db
 *.sqlite3
 
+# Logs
+logs/
+
 # Testing and tooling caches
 .pytest_cache/
 .coverage

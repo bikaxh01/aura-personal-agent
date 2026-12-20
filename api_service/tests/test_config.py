@@ -1,6 +1,6 @@
 import pytest
 
-from app.core.config import DEFAULT_LLM_BASE_URL, Settings
+from app.core.config import BASE_DIR, DEFAULT_LLM_BASE_URL, Settings
 
 SETTINGS_ENV_VARS = (
     "APP_NAME",
@@ -11,6 +11,7 @@ SETTINGS_ENV_VARS = (
     "HOST",
     "PORT",
     "LOG_LEVEL",
+    "LOG_DIR",
     "CORS_ORIGINS",
     "DATABASE_URL",
     "DATABSE_URL",
@@ -37,6 +38,7 @@ def test_defaults() -> None:
     assert settings.host == "0.0.0.0"
     assert settings.port == 8000
     assert settings.log_level == "INFO"
+    assert settings.log_dir == BASE_DIR / "logs"
     assert settings.cors_origins == [
         "http://localhost:3000",
         "http://localhost:5173",

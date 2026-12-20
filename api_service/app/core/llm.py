@@ -1,15 +1,13 @@
 import asyncio
 import json
-import logging
 from typing import Any
 
+from loguru import logger
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletionMessageParam
 
 from app.core.config import Settings, get_settings
 from app.schemas.llm import LLMOutput, LLMOutputType, ToolCall
-
-logger = logging.getLogger(__name__)
 
 
 def _parse_tool_calls(raw_tool_calls: list[Any]) -> list[ToolCall]:
@@ -51,7 +49,7 @@ class LLMClient:
             base_url=app_settings.llm_base_url,
         )
         logger.debug(
-            "Initialized LLM client model=%s base_url=%s",
+            "Initialized LLM client model={} base_url={}",
             self.model,
             app_settings.llm_base_url,
         )
@@ -74,8 +72,8 @@ class LLMClient:
         total_attempts = self.MAX_RETRIES + 1
         for attempt in range(total_attempts):
             logger.info(
-                "Sending LLM request model=%s messages=%d tools=%d "
-                "attempt=%d/%d",
+                "Sending LLM request model={} messages={} tools={} "
+                "attempt={}/{}",
                 self.model,
                 len(messages),
                 len(tools or []),
@@ -93,7 +91,7 @@ class LLMClient:
             except Exception as exc:
                 last_error = str(exc)
                 logger.warning(
-                    "LLM request attempt %d/%d failed error=%s",
+                    "LLM request attempt {}/{} failed error={}",
                     attempt + 1,
                     total_attempts,
                     last_error,
@@ -101,7 +99,7 @@ class LLMClient:
             else:
                 if tool_calls:
                     logger.info(
-                        "LLM returned tool call tool_calls=%d content_length=%d",
+                        "LLM returned tool call tool_calls={} content_length={}",
                         len(tool_calls),
                         len(content or ""),
                     )
@@ -112,7 +110,7 @@ class LLMClient:
                     )
                 if content:
                     logger.info(
-                        "LLM returned message content_length=%d",
+                        "LLM returned message content_length={}",
                         len(content),
                     )
                     return LLMOutput(
@@ -121,7 +119,7 @@ class LLMClient:
                     )
                 last_error = "LLM returned an empty response"
                 logger.warning(
-                    "LLM returned empty response attempt=%d/%d",
+                    "LLM returned empty response attempt={}/{}",
                     attempt + 1,
                     total_attempts,
                 )
@@ -129,7 +127,7 @@ class LLMClient:
             if attempt < self.MAX_RETRIES:
                 delay = self.RETRY_BASE_DELAY_SECONDS * (2**attempt)
                 logger.info(
-                    "Retrying LLM request delay_seconds=%.1f next_attempt=%d/%d",
+                    "Retrying LLM request delay_seconds={:.1f} next_attempt={}/{}",
                     delay,
                     attempt + 2,
                     total_attempts,
@@ -137,7 +135,7 @@ class LLMClient:
                 await asyncio.sleep(delay)
 
         logger.error(
-            "LLM request failed after %d attempts error=%s",
+            "LLM request failed after {} attempts error={}",
             total_attempts,
             last_error,
         )

@@ -136,6 +136,7 @@ Settings live in `app/core/config.py` and are loaded with `pydantic-settings`.
 | `HOST` | `0.0.0.0` | Server bind host |
 | `PORT` | `8000` | Server port |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, or `CRITICAL` |
+| `LOG_DIR` | `<project>/logs` | Directory for date-based log files |
 | `CORS_ORIGINS` | `http://localhost:3000,http://localhost:5173` | Comma-separated list or JSON array |
 | `DATABASE_URL` | `sqlite+aiosqlite:///./aura.db` | SQLAlchemy async database URL (`DATABSE_URL` is accepted as a fallback) |
 | `LLM_BASE_URL` | `https://api.tokenfactory.eu-south1.nebius.com/v1/` | OpenAI-compatible LLM endpoint |
@@ -143,7 +144,7 @@ Settings live in `app/core/config.py` and are loaded with `pydantic-settings`.
 
 Use `get_settings()` from `app.core.config` to access validated settings. It is cached, so import it from there rather than instantiating `Settings` in application code.
 
-Logging is configured from `LOG_LEVEL` in `app.core.logging`. `MessageService`, `AgentLoop`, and `LLMClient` log each step (message save/history load, agent iterations, tool execution, LLM attempts/retries, and errors). At `DEBUG`, message content, tool arguments, and tool results are also logged; `INFO` logs counts, IDs, roles, and outcomes.
+Logging is configured with [Loguru](https://github.com/Delgan/loguru) in `app.core.logging`. Logs are written to stderr and to a daily file `aura_YYYY-MM-DD.log` inside `LOG_DIR`; files rotate at midnight and are retained for 30 days. `MessageService`, `AgentLoop`, and `LLMClient` log each step (message save/history load, agent iterations, tool execution, LLM attempts/retries, and errors). At `DEBUG`, message content, tool arguments, and tool results are also logged; `INFO` logs counts, IDs, roles, and outcomes.
 
 `LLMClient.send()` retries failed or empty responses up to 3 times after the initial attempt, using exponential backoff delays of 1s, 2s, and 4s. If all attempts fail, it returns `LLMOutput(type="error", error=...)`.
 
@@ -172,7 +173,7 @@ app/
   api/routes/                    # Controllers (health, conversations)
   core/config.py                 # Pydantic settings
   core/llm.py                    # LLMClient and chat completion call + retry logs
-  core/logging.py                # Root logger configuration from LOG_LEVEL
+  core/logging.py                # Loguru configuration from LOG_LEVEL
   core/loop.py                   # Windows selector event-loop factory
   db/base.py                     # Declarative base with UUID id and timestamps
   db/session.py                  # Async engine, session factory, get_db dependency
