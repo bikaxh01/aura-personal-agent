@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from app.api.routes import conversations, health, messages
 from app.core.config import Settings, get_settings
+from app.core.logging import configure_logging
 from app.db.session import create_session_factory, engine as default_engine
 
 
@@ -29,6 +30,7 @@ def create_app(
     db_engine: AsyncEngine | None = None,
 ) -> FastAPI:
     app_settings = settings or get_settings()
+    configure_logging(app_settings)
 
     application = FastAPI(
         title=app_settings.app_name,

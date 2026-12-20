@@ -143,6 +143,8 @@ Settings live in `app/core/config.py` and are loaded with `pydantic-settings`.
 
 Use `get_settings()` from `app.core.config` to access validated settings. It is cached, so import it from there rather than instantiating `Settings` in application code.
 
+Logging is configured from `LOG_LEVEL` in `app.core.logging`. `MessageService`, `AgentLoop`, and `LLMClient` log each step (message save/history load, agent iterations, tool execution, LLM attempts/retries, and errors). At `DEBUG`, message content, tool arguments, and tool results are also logged; `INFO` logs counts, IDs, roles, and outcomes.
+
 `LLMClient.send()` retries failed or empty responses up to 3 times after the initial attempt, using exponential backoff delays of 1s, 2s, and 4s. If all attempts fail, it returns `LLMOutput(type="error", error=...)`.
 
 Use `LLMClient` to call the OpenAI-compatible chat completions endpoint configured with `LLM_API_KEY` and `LLM_BASE_URL`:
@@ -169,7 +171,8 @@ app/
   api/dependencies.py            # Wires DB -> repository -> service
   api/routes/                    # Controllers (health, conversations)
   core/config.py                 # Pydantic settings
-  core/llm.py                    # LLMClient and chat completion call
+  core/llm.py                    # LLMClient and chat completion call + retry logs
+  core/logging.py                # Root logger configuration from LOG_LEVEL
   core/loop.py                   # Windows selector event-loop factory
   db/base.py                     # Declarative base with UUID id and timestamps
   db/session.py                  # Async engine, session factory, get_db dependency
