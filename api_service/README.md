@@ -40,6 +40,23 @@ uv run python -m app.main
 
 - API docs: http://localhost:8000/docs
 - Health check: http://localhost:8000/health
+- Create conversation: `POST http://localhost:8000/api/v1/conversations`
+
+```json
+{
+  "title": "Trip planning"
+}
+```
+
+Returns `201 Created` with the conversation (`id`, `title`, `created_at`, `updated_at`). `title` is optional and limited to 255 characters.
+
+On startup, the app connects to the database and runs `SELECT 1`; startup fails if the database is unreachable. The engine is disposed on shutdown.
+
+On Windows, async psycopg requires a selector event loop. `uv run python -m app.main` and `uv run uvicorn app.main:app --reload` handle this. For Uvicorn without reload on Windows, pass:
+
+```bash
+uv run uvicorn app.main:app --loop app.core.loop:selector_event_loop_factory
+```
 
 ## Test
 
@@ -65,6 +82,22 @@ uv run alembic downgrade -1
 ```
 
 `migrations/env.py` reads `DATABASE_URL` from application settings, so the database URL does not need to be duplicated in `alembic.ini`.
+
+## Architecture
+
+Requests flow through three layers:
+
+```text
+Controller (app/api/routes)
+  -> Service (app/services)
+    -> Repository (app/repositories)
+      -> SQLAlchemy AsyncSession
+```
+
+- **Controllers** validate HTTP input, call the service, and return the response.
+- **Services** hold business logic and call repository methods. They never use the DB session directly.
+- **Repositories** perform all database operations (add, commit, rollback, refresh, queries).
+- `app/api/dependencies.py` wires the session into a repository and the repository into a service via FastAPI `Depends`.
 
 ## Configuration
 
@@ -99,14 +132,18 @@ client = create_llm_client()
 
 ```text
 app/
-  api/routes/      # FastAPI route modules
-  core/config.py   # Pydantic settings
-  core/llm.py      # OpenAI-compatible LLM client factory
-  db/base.py       # Declarative base, naming conventions, mixins
-  db/session.py    # Async engine, session factory, get_db dependency
-  models/          # SQLAlchemy models (Conversation, Message)
-  schemas/         # Pydantic request/response models
-  main.py          # App factory and ASGI entrypoint
+  api/dependencies.py            # Wires DB -> repository -> service
+  api/routes/                    # Controllers (health, conversations)
+  core/config.py                 # Pydantic settings
+  core/llm.py                    # OpenAI-compatible LLM client factory
+  core/loop.py                   # Windows selector event-loop factory
+  db/base.py                     # Declarative base with UUID id and timestamps
+  db/session.py                  # Async engine, session factory, get_db dependency
+  models/                        # SQLAlchemy models (Conversation, Message)
+  repositories/                  # Database operations only
+  services/                      # Business logic; calls repositories
+  schemas/                       # Pydantic request/response models
+  main.py                        # App factory, lifespan, and ASGI entrypoint
 migrations/        # Alembic migrations
 tests/             # Pytest suite
 alembic.ini        # Alembic configuration

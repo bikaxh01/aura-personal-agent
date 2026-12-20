@@ -1,4 +1,5 @@
 import asyncio
+import sys
 from logging.config import fileConfig
 
 from sqlalchemy import pool
@@ -89,8 +90,11 @@ async def run_async_migrations() -> None:
 
 def run_migrations_online() -> None:
     """Run migrations in 'online' mode."""
+    # psycopg's async mode is not compatible with the ProactorEventLoop that
+    # Windows uses by default, so force a selector loop there.
+    loop_factory = asyncio.SelectorEventLoop if sys.platform == "win32" else None
 
-    asyncio.run(run_async_migrations())
+    asyncio.run(run_async_migrations(), loop_factory=loop_factory)
 
 
 if context.is_offline_mode():
