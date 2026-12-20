@@ -58,7 +58,7 @@ Returns `201 Created` with the conversation (`id`, `title`, `created_at`, `updat
 }
 ```
 
-Creates a `user` message, loads all messages in the conversation oldest-to-latest, sends `[{"role": ..., "content": ...}]` to `LLMClient.send()`, saves the reply as an `assistant` message, and returns that assistant message with `201 Created` (`id`, `conversation_id`, `role`, `content`, `created_at`, `updated_at`).
+Creates a `user` message, loads all messages in the conversation oldest-to-latest, passes `[{"role": ..., "content": ...}]` to `AgentLoop.run()` along with the registered tool definitions (currently `WeatherTool`), executes any tool calls, saves the final reply as an `assistant` message, and returns that assistant message with `201 Created` (`id`, `conversation_id`, `role`, `content`, `created_at`, `updated_at`).
 
 Returns `404` if the conversation does not exist, `422` for blank content, and `502` if the LLM fails. The user message remains saved if the LLM call fails.
 
@@ -82,7 +82,7 @@ Models live in `app/models/` and inherit from `app/db/base.py`:
 
 - `Conversation` (`conversations`): `id` UUID, `title`, timestamps
 - `Message` (`messages`): `id` UUID, `conversation_id` FK, `role`, `content`, timestamps
-- `MessageRole`: PostgreSQL enum `message_role` with values `user` and `assistant`
+- `MessageRole`: PostgreSQL enum `message_role` with values `user`, `assistant`, `tool_request`, and `tool_response`
 
 Async engine and session dependency are provided in `app/db/session.py` (`get_db`). PostgreSQL uses psycopg 3; SQLite (used by tests) uses `aiosqlite`.
 
@@ -110,6 +110,17 @@ Controller (app/api/routes)
 - **Services** hold business logic and call repository methods. They never use the DB session directly.
 - **Repositories** perform all database operations (add, commit, rollback, refresh, queries).
 - `app/api/dependencies.py` wires the session into a repository and the repository into a service via FastAPI `Depends`.
+
+## Agent Loop
+
+`AgentLoop(registry, llm_client).run(messages)` orchestrates tool use:
+
+1. Sends the conversation plus `registry.definitions()` to `LLMClient.send()`.
+2. If the LLM returns `type="tool_call"` with `tool_calls`, appends an assistant message containing those tool calls, executes each tool via the registry, and appends one `role="tool"` message per tool call (`tool_call_id` + result content).
+3. Calls the LLM again with the updated conversation.
+4. Returns the first non-tool-call output, or `LLMOutput(type="error", error="Maximum iterations reached")` after `MAX_ITERATIONS = 5`.
+
+Tool results are JSON-encoded; unknown or failing tools produce an error payload as the tool message so the LLM can recover.
 
 ## Configuration
 
@@ -154,6 +165,7 @@ If a non-empty `tools` list is passed, the client sends `tools=...` and `tool_ch
 
 ```text
 app/
+  agent/loop.py                  # AgentLoop (LLM + tool execution loop)
   api/dependencies.py            # Wires DB -> repository -> service
   api/routes/                    # Controllers (health, conversations)
   core/config.py                 # Pydantic settings

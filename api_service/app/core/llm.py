@@ -1,11 +1,33 @@
 import asyncio
+import json
 from typing import Any
 
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletionMessageParam
 
 from app.core.config import Settings, get_settings
-from app.schemas.llm import LLMOutput, LLMOutputType
+from app.schemas.llm import LLMOutput, LLMOutputType, ToolCall
+
+
+def _parse_tool_calls(raw_tool_calls: list[Any]) -> list[ToolCall]:
+    tool_calls: list[ToolCall] = []
+    for raw_tool_call in raw_tool_calls:
+        raw_arguments = raw_tool_call.function.arguments
+        if isinstance(raw_arguments, str):
+            arguments = json.loads(raw_arguments or "{}")
+        else:
+            arguments = raw_arguments
+        if not isinstance(arguments, dict):
+            raise ValueError("Tool call arguments must be a JSON object")
+
+        tool_calls.append(
+            ToolCall(
+                id=raw_tool_call.id,
+                name=raw_tool_call.function.name,
+                arguments=arguments,
+            )
+        )
+    return tool_calls
 
 
 class LLMClient:
@@ -44,10 +66,21 @@ class LLMClient:
         for attempt in range(self.MAX_RETRIES + 1):
             try:
                 response = await self.client.chat.completions.create(**request)
-                content = response.choices[0].message.content
+                message = response.choices[0].message
+                content = message.content
+                raw_tool_calls = getattr(message, "tool_calls", None)
+                tool_calls = (
+                    _parse_tool_calls(raw_tool_calls) if raw_tool_calls else []
+                )
             except Exception as exc:
                 last_error = str(exc)
             else:
+                if tool_calls:
+                    return LLMOutput(
+                        type=LLMOutputType.TOOL_CALL,
+                        content=content,
+                        tool_calls=tool_calls,
+                    )
                 if content:
                     return LLMOutput(
                         type=LLMOutputType.MESSAGE,

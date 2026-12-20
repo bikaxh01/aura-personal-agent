@@ -5,7 +5,7 @@ import pytest
 
 from app.core.config import Settings
 from app.core.llm import LLMClient
-from app.schemas.llm import LLMOutput, LLMOutputType
+from app.schemas.llm import LLMOutput, LLMOutputType, ToolCall
 from app.tools import WeatherTool
 
 
@@ -114,6 +114,96 @@ async def test_send_omits_empty_tool_list() -> None:
         model=LLMClient.MODEL,
         messages=messages,
     )
+
+
+async def test_send_returns_tool_calls_from_response() -> None:
+    mock_openai = AsyncMock()
+    mock_openai.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    content=None,
+                    tool_calls=[
+                        SimpleNamespace(
+                            id="call_1",
+                            function=SimpleNamespace(
+                                name="get_weather",
+                                arguments='{"city": "Lisbon"}',
+                            ),
+                        )
+                    ],
+                )
+            )
+        ]
+    )
+    tools = [WeatherTool().get_definition()]
+
+    with (
+        patch("app.core.llm.AsyncOpenAI", return_value=mock_openai),
+        patch("app.core.llm.asyncio.sleep", new_callable=AsyncMock),
+    ):
+        llm = LLMClient(_settings())
+        messages = [{"role": "user", "content": "Weather in Lisbon?"}]
+
+        result = await llm.send(messages, tools=tools)
+
+    mock_openai.chat.completions.create.assert_awaited_once_with(
+        model=LLMClient.MODEL,
+        messages=messages,
+        tools=tools,
+        tool_choice="auto",
+    )
+    assert result == LLMOutput(
+        type=LLMOutputType.TOOL_CALL,
+        tool_calls=[
+            ToolCall(
+                id="call_1",
+                name="get_weather",
+                arguments={"city": "Lisbon"},
+            )
+        ],
+    )
+
+
+async def test_send_retries_invalid_tool_call_arguments() -> None:
+    mock_openai = AsyncMock()
+    mock_openai.chat.completions.create.return_value = SimpleNamespace(
+        choices=[
+            SimpleNamespace(
+                message=SimpleNamespace(
+                    content=None,
+                    tool_calls=[
+                        SimpleNamespace(
+                            id="call_1",
+                            function=SimpleNamespace(
+                                name="get_weather",
+                                arguments="not-json",
+                            ),
+                        )
+                    ],
+                )
+            )
+        ]
+    )
+
+    with (
+        patch("app.core.llm.AsyncOpenAI", return_value=mock_openai),
+        patch("app.core.llm.asyncio.sleep", new_callable=AsyncMock) as sleep,
+    ):
+        llm = LLMClient(_settings())
+
+        result = await llm.send(
+            [{"role": "user", "content": "Weather?"}],
+            tools=[WeatherTool().get_definition()],
+        )
+
+    assert (
+        mock_openai.chat.completions.create.await_count
+        == LLMClient.MAX_RETRIES + 1
+    )
+    assert sleep.await_count == LLMClient.MAX_RETRIES
+    assert result.type is LLMOutputType.ERROR
+    assert result.content is None
 
 
 async def test_send_retries_with_exponential_backoff_then_succeeds() -> None:

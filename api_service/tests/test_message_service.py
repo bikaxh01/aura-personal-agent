@@ -10,6 +10,13 @@ from app.repositories.message_repository import MessageRepository
 from app.schemas.llm import LLMOutput, LLMOutputType
 from app.services.exceptions import ConversationNotFoundError, LLMGenerationError
 from app.services.message_service import MessageService
+from app.tools import ToolRegistry, WeatherTool
+
+
+def _registry() -> ToolRegistry:
+    registry = ToolRegistry()
+    registry.register(WeatherTool())
+    return registry
 
 
 async def test_service_creates_user_message_and_returns_assistant_reply() -> None:
@@ -38,10 +45,12 @@ async def test_service_creates_user_message_and_returns_assistant_reply() -> Non
         type=LLMOutputType.MESSAGE,
         content="Hi there",
     )
+    registry = _registry()
     service = MessageService(
         message_repository,
         conversation_repository,
         llm_client,
+        registry,
     )
 
     result = await service.create_message(
@@ -66,7 +75,8 @@ async def test_service_creates_user_message_and_returns_assistant_reply() -> Non
         conversation_id
     )
     llm_client.send.assert_awaited_once_with(
-        [{"role": "user", "content": "Hello"}]
+        [{"role": "user", "content": "Hello"}],
+        tools=registry.definitions(),
     )
     assert result is assistant_message
 
@@ -81,6 +91,7 @@ async def test_service_raises_when_conversation_does_not_exist() -> None:
         message_repository,
         conversation_repository,
         llm_client,
+        _registry(),
     )
 
     with pytest.raises(ConversationNotFoundError):
@@ -115,6 +126,7 @@ async def test_service_raises_when_llm_returns_error() -> None:
         message_repository,
         conversation_repository,
         llm_client,
+        _registry(),
     )
 
     with pytest.raises(LLMGenerationError):

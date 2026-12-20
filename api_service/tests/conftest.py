@@ -1,4 +1,5 @@
 from collections.abc import AsyncGenerator
+from typing import Any
 
 import pytest_asyncio
 from fastapi import FastAPI
@@ -18,10 +19,19 @@ class FakeLLMClient:
             type=LLMOutputType.MESSAGE,
             content="Assistant reply",
         )
-        self.calls: list[list[dict[str, str]]] = []
+        self.responses: list[LLMOutput] = []
+        self.calls: list[list[dict[str, Any]]] = []
+        self.tools: list[list[dict[str, Any]] | None] = []
 
-    async def send(self, messages: list[dict[str, str]]) -> LLMOutput:
+    async def send(
+        self,
+        messages: list[dict[str, Any]],
+        tools: list[dict[str, Any]] | None = None,
+    ) -> LLMOutput:
         self.calls.append(messages)
+        self.tools.append(tools)
+        if self.responses:
+            return self.responses.pop(0)
         return self.output
 
     async def close(self) -> None:

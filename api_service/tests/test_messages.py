@@ -1,10 +1,12 @@
+import json
 from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.models import Message, MessageRole
-from app.schemas.llm import LLMOutput, LLMOutputType
+from app.schemas.llm import LLMOutput, LLMOutputType, ToolCall
+from app.tools import WeatherTool
 
 
 async def _create_conversation(client) -> dict:
@@ -45,6 +47,7 @@ async def test_create_message_returns_assistant_reply(client_and_app) -> None:
     assert fake_llm.calls == [
         [{"role": "user", "content": "Plan a weekend in Lisbon"}]
     ]
+    assert fake_llm.tools == [[WeatherTool().get_definition()]]
 
     session_factory: async_sessionmaker = test_app.state.session_factory
     async with session_factory() as session:
@@ -154,3 +157,57 @@ async def test_create_message_returns_502_when_llm_fails(client_and_app) -> None
     assert len(messages) == 1
     assert messages[0].role is MessageRole.USER
     assert messages[0].content == "Hello"
+
+
+async def test_create_message_executes_tool_and_returns_final_reply(
+    client_and_app,
+) -> None:
+    client, test_app = client_and_app
+    fake_llm = test_app.state.fake_llm
+    conversation = await _create_conversation(client)
+    fake_llm.responses = [
+        LLMOutput(
+            type=LLMOutputType.TOOL_CALL,
+            tool_calls=[
+                ToolCall(
+                    id="call_1",
+                    name="get_weather",
+                    arguments={"city": "Lisbon"},
+                )
+            ],
+        ),
+        LLMOutput(
+            type=LLMOutputType.MESSAGE,
+            content="It is sunny in Lisbon.",
+        ),
+    ]
+
+    response = await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        json={"content": "Weather in Lisbon?"},
+    )
+
+    assert response.status_code == 201
+    body = response.json()
+    assert body["role"] == "assistant"
+    assert body["content"] == "It is sunny in Lisbon."
+    assert len(fake_llm.calls) == 2
+    assert fake_llm.tools == [
+        [WeatherTool().get_definition()],
+        [WeatherTool().get_definition()],
+    ]
+    second_conversation = fake_llm.calls[1]
+    assert second_conversation[1]["role"] == "assistant"
+    assert second_conversation[1]["tool_calls"][0]["function"]["name"] == (
+        "get_weather"
+    )
+    tool_message = second_conversation[2]
+    assert tool_message["role"] == "tool"
+    assert tool_message["tool_call_id"] == "call_1"
+    assert json.loads(tool_message["content"]) == {
+        "city": "Lisbon",
+        "temperature_c": 22,
+        "condition": "Sunny",
+        "humidity_percent": 45,
+        "wind_kph": 10,
+    }

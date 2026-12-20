@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 class MessageRole(StrEnum):
     USER = "user"
     ASSISTANT = "assistant"
+    TOOL_REQUEST = "tool_request"
+    TOOL_RESPONSE = "tool_response"
 
 
 class Message(Base):

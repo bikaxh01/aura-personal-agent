@@ -90,6 +90,39 @@ async def test_creates_conversation_and_messages(
     assert "metadata" not in {row.name for row in columns}
 
 
+async def test_tool_message_roles_persist(db_session: AsyncSession) -> None:
+    conversation = Conversation(title="Weather")
+    conversation.messages.extend(
+        [
+            Message(
+                role=MessageRole.TOOL_REQUEST,
+                content='{"city": "Lisbon"}',
+            ),
+            Message(
+                role=MessageRole.TOOL_RESPONSE,
+                content='{"temperature_c": 22}',
+            ),
+        ]
+    )
+    db_session.add(conversation)
+    await db_session.commit()
+
+    result = await db_session.execute(
+        select(Message).order_by(Message.role)
+    )
+    saved = list(result.scalars().all())
+    assert {message.role for message in saved} == {
+        MessageRole.TOOL_REQUEST,
+        MessageRole.TOOL_RESPONSE,
+    }
+
+    raw_roles = await db_session.execute(text("SELECT role FROM messages"))
+    assert set(raw_roles.scalars().all()) == {
+        "tool_request",
+        "tool_response",
+    }
+
+
 async def test_deleting_conversation_deletes_its_messages(
     db_session: AsyncSession,
 ) -> None:
