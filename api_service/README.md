@@ -50,6 +50,16 @@ uv run python -m app.main
 
 Returns `201 Created` with the conversation (`id`, `title`, `created_at`, `updated_at`). `title` is optional and limited to 255 characters.
 
+- Create user message: `POST http://localhost:8000/api/v1/conversations/{conversation_id}/messages`
+
+```json
+{
+  "content": "Plan a weekend in Lisbon"
+}
+```
+
+Creates a message with role `user` and returns `201 Created` with `id`, `conversation_id`, `role`, `content`, `created_at`, and `updated_at`. Returns `404` if the conversation does not exist.
+
 On startup, the app connects to the database and runs `SELECT 1`; startup fails if the database is unreachable. The engine is disposed on shutdown.
 
 On Windows, async psycopg requires a selector event loop. `uv run python -m app.main` and `uv run uvicorn app.main:app --reload` handle this. For Uvicorn without reload on Windows, pass:

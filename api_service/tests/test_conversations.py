@@ -1,28 +1,8 @@
-from collections.abc import AsyncGenerator
 from uuid import UUID
 
-import pytest_asyncio
-from httpx import ASGITransport, AsyncClient
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from app.core.config import Settings
-from app.db.base import Base
-from app.main import create_app
 from app.models import Conversation
-
-
-@pytest_asyncio.fixture
-async def client_and_app(tmp_path) -> AsyncGenerator:
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'api.db'}")
-    async with engine.begin() as connection:
-        await connection.run_sync(Base.metadata.create_all)
-
-    test_app = create_app(Settings(_env_file=None), db_engine=engine)
-    transport = ASGITransport(app=test_app)
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        yield client, test_app
-
-    await engine.dispose()
 
 
 async def test_create_conversation(client_and_app) -> None:

@@ -7,7 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from app.api.routes import conversations, health
+from app.api.routes import conversations, health, messages
 from app.core.config import Settings, get_settings
 from app.db.session import create_session_factory, engine as default_engine
 
@@ -49,6 +49,10 @@ def create_app(
     application.include_router(health.router)
     application.include_router(
         conversations.router,
+        prefix=app_settings.api_v1_prefix,
+    )
+    application.include_router(
+        messages.router,
         prefix=app_settings.api_v1_prefix,
     )
 
