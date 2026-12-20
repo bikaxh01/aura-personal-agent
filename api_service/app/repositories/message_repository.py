@@ -1,5 +1,6 @@
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models import Message, MessageRole
@@ -10,6 +11,17 @@ class MessageRepository:
 
     def __init__(self, session: AsyncSession) -> None:
         self.session = session
+
+    async def list_by_conversation(
+        self,
+        conversation_id: UUID,
+    ) -> list[Message]:
+        result = await self.session.execute(
+            select(Message)
+            .where(Message.conversation_id == conversation_id)
+            .order_by(Message.created_at.asc(), Message.id.asc())
+        )
+        return list(result.scalars().all())
 
     async def create(
         self,

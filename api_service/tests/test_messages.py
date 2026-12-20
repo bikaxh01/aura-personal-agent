@@ -1,8 +1,10 @@
 from uuid import UUID, uuid4
 
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
 from app.models import Message, MessageRole
+from app.schemas.llm import LLMOutput, LLMOutputType
 
 
 async def _create_conversation(client) -> dict:
@@ -14,8 +16,9 @@ async def _create_conversation(client) -> dict:
     return response.json()
 
 
-async def test_create_user_message(client_and_app) -> None:
+async def test_create_message_returns_assistant_reply(client_and_app) -> None:
     client, test_app = client_and_app
+    fake_llm = test_app.state.fake_llm
     conversation = await _create_conversation(client)
 
     response = await client.post(
@@ -34,24 +37,69 @@ async def test_create_user_message(client_and_app) -> None:
         "updated_at",
     }
     assert body["conversation_id"] == conversation["id"]
-    assert body["role"] == "user"
-    assert body["content"] == "Plan a weekend in Lisbon"
+    assert body["role"] == "assistant"
+    assert body["content"] == "Assistant reply"
     assert body["created_at"] is not None
     assert body["updated_at"] is not None
 
+    assert fake_llm.calls == [
+        [{"role": "user", "content": "Plan a weekend in Lisbon"}]
+    ]
+
     session_factory: async_sessionmaker = test_app.state.session_factory
     async with session_factory() as session:
-        saved = await session.get(Message, UUID(body["id"]))
-        assert saved is not None
-        assert saved.conversation_id == UUID(conversation["id"])
-        assert saved.role is MessageRole.USER
-        assert saved.content == "Plan a weekend in Lisbon"
+        result = await session.execute(
+            select(Message)
+            .where(Message.conversation_id == UUID(conversation["id"]))
+            .order_by(Message.created_at.asc())
+        )
+        messages = list(result.scalars().all())
+
+    assert [message.role for message in messages] == [
+        MessageRole.USER,
+        MessageRole.ASSISTANT,
+    ]
+    assert [message.content for message in messages] == [
+        "Plan a weekend in Lisbon",
+        "Assistant reply",
+    ]
+    assert messages[1].id == UUID(body["id"])
+
+
+async def test_conversation_history_is_passed_in_order(client_and_app) -> None:
+    client, test_app = client_and_app
+    fake_llm = test_app.state.fake_llm
+    conversation = await _create_conversation(client)
+    url = f"/api/v1/conversations/{conversation['id']}/messages"
+
+    fake_llm.output = LLMOutput(
+        type=LLMOutputType.MESSAGE,
+        content="First reply",
+    )
+    first_response = await client.post(url, json={"content": "First question"})
+    assert first_response.status_code == 201
+    assert first_response.json()["role"] == "assistant"
+
+    fake_llm.output = LLMOutput(
+        type=LLMOutputType.MESSAGE,
+        content="Second reply",
+    )
+    second_response = await client.post(url, json={"content": "Second question"})
+    assert second_response.status_code == 201
+    assert second_response.json()["role"] == "assistant"
+    assert second_response.json()["content"] == "Second reply"
+
+    assert fake_llm.calls[-1] == [
+        {"role": "user", "content": "First question"},
+        {"role": "assistant", "content": "First reply"},
+        {"role": "user", "content": "Second question"},
+    ]
 
 
 async def test_create_message_returns_404_for_unknown_conversation(
     client_and_app,
 ) -> None:
-    client, _ = client_and_app
+    client, test_app = client_and_app
 
     response = await client.post(
         f"/api/v1/conversations/{uuid4()}/messages",
@@ -60,10 +108,11 @@ async def test_create_message_returns_404_for_unknown_conversation(
 
     assert response.status_code == 404
     assert response.json() == {"detail": "Conversation not found"}
+    assert test_app.state.fake_llm.calls == []
 
 
 async def test_create_message_rejects_blank_content(client_and_app) -> None:
-    client, _ = client_and_app
+    client, test_app = client_and_app
     conversation = await _create_conversation(client)
 
     response = await client.post(
@@ -72,3 +121,36 @@ async def test_create_message_rejects_blank_content(client_and_app) -> None:
     )
 
     assert response.status_code == 422
+    assert test_app.state.fake_llm.calls == []
+
+
+async def test_create_message_returns_502_when_llm_fails(client_and_app) -> None:
+    client, test_app = client_and_app
+    conversation = await _create_conversation(client)
+    test_app.state.fake_llm.output = LLMOutput(
+        type=LLMOutputType.ERROR,
+        error="upstream failed",
+    )
+
+    response = await client.post(
+        f"/api/v1/conversations/{conversation['id']}/messages",
+        json={"content": "Hello"},
+    )
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "Failed to generate assistant response"
+    }
+
+    session_factory: async_sessionmaker = test_app.state.session_factory
+    async with session_factory() as session:
+        result = await session.execute(
+            select(Message).where(
+                Message.conversation_id == UUID(conversation["id"])
+            )
+        )
+        messages = list(result.scalars().all())
+
+    assert len(messages) == 1
+    assert messages[0].role is MessageRole.USER
+    assert messages[0].content == "Hello"

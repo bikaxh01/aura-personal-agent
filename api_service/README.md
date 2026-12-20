@@ -58,7 +58,9 @@ Returns `201 Created` with the conversation (`id`, `title`, `created_at`, `updat
 }
 ```
 
-Creates a message with role `user` and returns `201 Created` with `id`, `conversation_id`, `role`, `content`, `created_at`, and `updated_at`. Returns `404` if the conversation does not exist.
+Creates a `user` message, loads all messages in the conversation oldest-to-latest, sends `[{"role": ..., "content": ...}]` to `LLMClient.send()`, saves the reply as an `assistant` message, and returns that assistant message with `201 Created` (`id`, `conversation_id`, `role`, `content`, `created_at`, `updated_at`).
+
+Returns `404` if the conversation does not exist, `422` for blank content, and `502` if the LLM fails. The user message remains saved if the LLM call fails.
 
 On startup, the app connects to the database and runs `SELECT 1`; startup fails if the database is unreachable. The engine is disposed on shutdown.
 
@@ -130,12 +132,15 @@ Settings live in `app/core/config.py` and are loaded with `pydantic-settings`.
 
 Use `get_settings()` from `app.core.config` to access validated settings. It is cached, so import it from there rather than instantiating `Settings` in application code.
 
-Create an OpenAI-compatible client using `LLM_API_KEY` and `LLM_BASE_URL`:
+Use `LLMClient` to call the OpenAI-compatible chat completions endpoint configured with `LLM_API_KEY` and `LLM_BASE_URL`:
 
 ```python
-from app.core.llm import create_llm_client
+from app.core.llm import LLMClient
 
-client = create_llm_client()
+llm = LLMClient()
+output = await llm.send([
+    {"role": "user", "content": "Hello"},
+])
 ```
 
 ## Project Structure
@@ -145,7 +150,7 @@ app/
   api/dependencies.py            # Wires DB -> repository -> service
   api/routes/                    # Controllers (health, conversations)
   core/config.py                 # Pydantic settings
-  core/llm.py                    # OpenAI-compatible LLM client factory
+  core/llm.py                    # LLMClient and chat completion call
   core/loop.py                   # Windows selector event-loop factory
   db/base.py                     # Declarative base with UUID id and timestamps
   db/session.py                  # Async engine, session factory, get_db dependency

@@ -1,8 +1,10 @@
+from collections.abc import AsyncGenerator
 from typing import Annotated
 
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.llm import LLMClient
 from app.db.session import get_db
 from app.repositories.conversation_repository import ConversationRepository
 from app.repositories.message_repository import MessageRepository
@@ -31,6 +33,14 @@ def get_message_repository(
     return MessageRepository(db)
 
 
+async def get_llm_client() -> AsyncGenerator[LLMClient, None]:
+    client = LLMClient()
+    try:
+        yield client
+    finally:
+        await client.close()
+
+
 def get_message_service(
     message_repository: Annotated[
         MessageRepository,
@@ -40,5 +50,10 @@ def get_message_service(
         ConversationRepository,
         Depends(get_conversation_repository),
     ],
+    llm_client: Annotated[LLMClient, Depends(get_llm_client)],
 ) -> MessageService:
-    return MessageService(message_repository, conversation_repository)
+    return MessageService(
+        message_repository,
+        conversation_repository,
+        llm_client,
+    )
