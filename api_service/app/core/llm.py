@@ -1,3 +1,6 @@
+import asyncio
+from typing import Any
+
 from openai import AsyncOpenAI
 from openai.types.chat import ChatCompletionMessageParam
 
@@ -8,7 +11,9 @@ from app.schemas.llm import LLMOutput, LLMOutputType
 class LLMClient:
     """Async OpenAI-compatible chat client."""
 
-    MODEL = "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+    MODEL = "zai-org/GLM-5.4"
+    MAX_RETRIES = 3
+    RETRY_BASE_DELAY_SECONDS = 1.0
 
     def __init__(self, settings: Settings | None = None) -> None:
         app_settings = settings or get_settings()
@@ -24,28 +29,39 @@ class LLMClient:
     async def send(
         self,
         messages: list[ChatCompletionMessageParam],
+        tools: list[dict[str, Any]] | None = None,
     ) -> LLMOutput:
-        try:
-            response = await self.client.chat.completions.create(
-                model=self.model,
-                messages=messages,
-            )
-            content = response.choices[0].message.content
-        except Exception as exc:
-            return LLMOutput(
-                type=LLMOutputType.ERROR,
-                error=str(exc),
-            )
+        last_error = "LLM request failed"
 
-        if not content:
-            return LLMOutput(
-                type=LLMOutputType.ERROR,
-                error="LLM returned an empty response",
-            )
+        request: dict[str, Any] = {
+            "model": self.model,
+            "messages": messages,
+        }
+        if tools:
+            request["tools"] = tools
+            request["tool_choice"] = "auto"
+
+        for attempt in range(self.MAX_RETRIES + 1):
+            try:
+                response = await self.client.chat.completions.create(**request)
+                content = response.choices[0].message.content
+            except Exception as exc:
+                last_error = str(exc)
+            else:
+                if content:
+                    return LLMOutput(
+                        type=LLMOutputType.MESSAGE,
+                        content=content,
+                    )
+                last_error = "LLM returned an empty response"
+
+            if attempt < self.MAX_RETRIES:
+                delay = self.RETRY_BASE_DELAY_SECONDS * (2**attempt)
+                await asyncio.sleep(delay)
 
         return LLMOutput(
-            type=LLMOutputType.MESSAGE,
-            content=content,
+            type=LLMOutputType.ERROR,
+            error=last_error,
         )
 
     async def close(self) -> None:

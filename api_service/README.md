@@ -132,16 +132,23 @@ Settings live in `app/core/config.py` and are loaded with `pydantic-settings`.
 
 Use `get_settings()` from `app.core.config` to access validated settings. It is cached, so import it from there rather than instantiating `Settings` in application code.
 
+`LLMClient.send()` retries failed or empty responses up to 3 times after the initial attempt, using exponential backoff delays of 1s, 2s, and 4s. If all attempts fail, it returns `LLMOutput(type="error", error=...)`.
+
 Use `LLMClient` to call the OpenAI-compatible chat completions endpoint configured with `LLM_API_KEY` and `LLM_BASE_URL`:
 
 ```python
 from app.core.llm import LLMClient
 
 llm = LLMClient()
-output = await llm.send([
-    {"role": "user", "content": "Hello"},
-])
+output = await llm.send(
+    [
+        {"role": "user", "content": "Hello"},
+    ],
+    tools=tool_registry.definitions(),
+)
 ```
+
+If a non-empty `tools` list is passed, the client sends `tools=...` and `tool_choice="auto"` to the chat completions API. If `tools` is omitted or empty, neither parameter is sent.
 
 ## Project Structure
 
@@ -157,6 +164,7 @@ app/
   models/                        # SQLAlchemy models (Conversation, Message)
   repositories/                  # Database operations only
   services/                      # Business logic; calls repositories
+  tools/                         # BaseTool, ToolRegistry, and tool implementations
   schemas/                       # Pydantic request/response models
   main.py                        # App factory, lifespan, and ASGI entrypoint
 migrations/        # Alembic migrations

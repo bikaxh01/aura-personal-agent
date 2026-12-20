@@ -6,16 +6,27 @@ import pytest
 from app.core.config import Settings
 from app.core.llm import LLMClient
 from app.schemas.llm import LLMOutput, LLMOutputType
+from app.tools import WeatherTool
 
 
-async def test_llm_client_initializes_openai_client() -> None:
-    settings = Settings(
+def _settings() -> Settings:
+    return Settings(
         _env_file=None,
         llm_base_url="https://llm.example.com/v1/",
         llm_api_key="sk-test-key",
     )
 
-    llm = LLMClient(settings)
+
+def _response(content: str | None) -> SimpleNamespace:
+    return SimpleNamespace(
+        choices=[
+            SimpleNamespace(message=SimpleNamespace(content=content))
+        ]
+    )
+
+
+async def test_llm_client_initializes_openai_client() -> None:
+    llm = LLMClient(_settings())
     try:
         assert llm.client.api_key == "sk-test-key"
         assert str(llm.client.base_url) == "https://llm.example.com/v1/"
@@ -32,78 +43,149 @@ async def test_llm_client_requires_api_key() -> None:
 
 
 async def test_send_passes_messages_to_chat_completion() -> None:
-    settings = Settings(
-        _env_file=None,
-        llm_base_url="https://llm.example.com/v1/",
-        llm_api_key="sk-test-key",
-    )
     mock_openai = AsyncMock()
-    mock_openai.chat.completions.create.return_value = SimpleNamespace(
-        choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(content="Hello from the LLM")
-            )
-        ]
+    mock_openai.chat.completions.create.return_value = _response(
+        "Hello from the LLM"
     )
 
-    with patch("app.core.llm.AsyncOpenAI", return_value=mock_openai):
-        llm = LLMClient(settings)
+    with (
+        patch("app.core.llm.AsyncOpenAI", return_value=mock_openai),
+        patch("app.core.llm.asyncio.sleep", new_callable=AsyncMock) as sleep,
+    ):
+        llm = LLMClient(_settings())
+        messages = [
+            {"role": "system", "content": "You are helpful."},
+            {"role": "user", "content": "Hi"},
+        ]
 
-    messages = [
-        {"role": "system", "content": "You are helpful."},
-        {"role": "user", "content": "Hi"},
-    ]
-
-    result = await llm.send(messages)
+        result = await llm.send(messages)
 
     mock_openai.chat.completions.create.assert_awaited_once_with(
         model=LLMClient.MODEL,
         messages=messages,
     )
+    sleep.assert_not_awaited()
     assert result == LLMOutput(
         type=LLMOutputType.MESSAGE,
         content="Hello from the LLM",
     )
 
 
-async def test_send_returns_error_output_on_exception() -> None:
-    settings = Settings(
-        _env_file=None,
-        llm_base_url="https://llm.example.com/v1/",
-        llm_api_key="sk-test-key",
+async def test_send_passes_tools_with_auto_choice() -> None:
+    mock_openai = AsyncMock()
+    mock_openai.chat.completions.create.return_value = _response("Sunny")
+    tools = [WeatherTool().get_definition()]
+
+    with (
+        patch("app.core.llm.AsyncOpenAI", return_value=mock_openai),
+        patch("app.core.llm.asyncio.sleep", new_callable=AsyncMock),
+    ):
+        llm = LLMClient(_settings())
+        messages = [{"role": "user", "content": "Weather in Lisbon?"}]
+
+        result = await llm.send(messages, tools=tools)
+
+    mock_openai.chat.completions.create.assert_awaited_once_with(
+        model=LLMClient.MODEL,
+        messages=messages,
+        tools=tools,
+        tool_choice="auto",
     )
+    assert result == LLMOutput(
+        type=LLMOutputType.MESSAGE,
+        content="Sunny",
+    )
+
+
+async def test_send_omits_empty_tool_list() -> None:
+    mock_openai = AsyncMock()
+    mock_openai.chat.completions.create.return_value = _response("Hello")
+
+    with (
+        patch("app.core.llm.AsyncOpenAI", return_value=mock_openai),
+        patch("app.core.llm.asyncio.sleep", new_callable=AsyncMock),
+    ):
+        llm = LLMClient(_settings())
+        messages = [{"role": "user", "content": "Hi"}]
+
+        await llm.send(messages, tools=[])
+
+    mock_openai.chat.completions.create.assert_awaited_once_with(
+        model=LLMClient.MODEL,
+        messages=messages,
+    )
+
+
+async def test_send_retries_with_exponential_backoff_then_succeeds() -> None:
+    mock_openai = AsyncMock()
+    mock_openai.chat.completions.create.side_effect = [
+        RuntimeError("first failure"),
+        RuntimeError("second failure"),
+        _response("Recovered"),
+    ]
+
+    with (
+        patch("app.core.llm.AsyncOpenAI", return_value=mock_openai),
+        patch("app.core.llm.asyncio.sleep", new_callable=AsyncMock) as sleep,
+    ):
+        llm = LLMClient(_settings())
+
+        result = await llm.send([{"role": "user", "content": "Hi"}])
+
+    assert mock_openai.chat.completions.create.await_count == 3
+    assert [call.args[0] for call in sleep.await_args_list] == [1.0, 2.0]
+    assert result == LLMOutput(
+        type=LLMOutputType.MESSAGE,
+        content="Recovered",
+    )
+
+
+async def test_send_stops_after_max_retries() -> None:
     mock_openai = AsyncMock()
     mock_openai.chat.completions.create.side_effect = RuntimeError("boom")
 
-    with patch("app.core.llm.AsyncOpenAI", return_value=mock_openai):
-        llm = LLMClient(settings)
+    with (
+        patch("app.core.llm.AsyncOpenAI", return_value=mock_openai),
+        patch("app.core.llm.asyncio.sleep", new_callable=AsyncMock) as sleep,
+    ):
+        llm = LLMClient(_settings())
 
-    result = await llm.send([{"role": "user", "content": "Hi"}])
+        result = await llm.send([{"role": "user", "content": "Hi"}])
 
+    assert (
+        mock_openai.chat.completions.create.await_count
+        == LLMClient.MAX_RETRIES + 1
+    )
+    assert [call.args[0] for call in sleep.await_args_list] == [
+        1.0,
+        2.0,
+        4.0,
+    ]
     assert result.type is LLMOutputType.ERROR
     assert result.content is None
     assert result.error == "boom"
 
 
-async def test_send_returns_error_output_for_empty_content() -> None:
-    settings = Settings(
-        _env_file=None,
-        llm_base_url="https://llm.example.com/v1/",
-        llm_api_key="sk-test-key",
-    )
+async def test_send_retries_empty_content() -> None:
     mock_openai = AsyncMock()
-    mock_openai.chat.completions.create.return_value = SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content=None))]
+    mock_openai.chat.completions.create.return_value = _response(None)
+
+    with (
+        patch("app.core.llm.AsyncOpenAI", return_value=mock_openai),
+        patch("app.core.llm.asyncio.sleep", new_callable=AsyncMock) as sleep,
+    ):
+        llm = LLMClient(_settings())
+
+        result = await llm.send([{"role": "user", "content": "Hi"}])
+
+    assert (
+        mock_openai.chat.completions.create.await_count
+        == LLMClient.MAX_RETRIES + 1
     )
-
-    with patch("app.core.llm.AsyncOpenAI", return_value=mock_openai):
-        llm = LLMClient(settings)
-
-    result = await llm.send([{"role": "user", "content": "Hi"}])
-
+    assert sleep.await_count == LLMClient.MAX_RETRIES
     assert result.type is LLMOutputType.ERROR
     assert result.content is None
-    assert result.error
+    assert result.error == "LLM returned an empty response"
 
 
 def test_llm_output_type_values() -> None:
