@@ -37,7 +37,7 @@ async def test_service_creates_user_message_and_returns_assistant_reply() -> Non
         user_message,
         assistant_message,
     ]
-    message_repository.list_by_conversation.return_value = [user_message]
+    message_repository.list_by_conversation.return_value = []
     llm_client = AsyncMock(spec=LLMClient)
     llm_client.send.return_value = LLMOutput(
         type=LLMOutputType.MESSAGE,
@@ -114,7 +114,7 @@ async def test_service_raises_when_llm_returns_error() -> None:
     conversation_repository.get_by_id.return_value = conversation
     message_repository = AsyncMock(spec=MessageRepository)
     message_repository.create.return_value = user_message
-    message_repository.list_by_conversation.return_value = [user_message]
+    message_repository.list_by_conversation.return_value = []
     llm_client = AsyncMock(spec=LLMClient)
     llm_client.send.return_value = LLMOutput(
         type=LLMOutputType.ERROR,

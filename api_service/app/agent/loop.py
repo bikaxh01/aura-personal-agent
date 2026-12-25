@@ -4,6 +4,7 @@ from typing import Any
 from loguru import logger
 from openai.types.chat import ChatCompletionMessageParam
 
+from app.agent.context import ConversationContext
 from app.core.llm import LLMClient
 from app.schemas.llm import LLMOutput, LLMOutputType, ToolCall
 from app.tools.registry import ToolRegistry
@@ -24,13 +25,17 @@ class AgentLoop:
 
     async def run(
         self,
-        messages: list[ChatCompletionMessageParam],
+        messages: list[ChatCompletionMessageParam] | ConversationContext,
     ) -> LLMOutput:
-        conversation: list[Any] = list(messages)
+        context = (
+            messages
+            if isinstance(messages, ConversationContext)
+            else ConversationContext(messages)
+        )
         tools = self.registry.definitions()
         logger.info(
             "Starting agent loop messages={} tools={} max_iterations={}",
-            len(conversation),
+            len(context.messages),
             len(tools),
             self.MAX_ITERATIONS,
         )
@@ -40,10 +45,10 @@ class AgentLoop:
                 "Agent iteration {}/{}: calling LLM with {} messages",
                 iteration,
                 self.MAX_ITERATIONS,
-                len(conversation),
+                len(context.messages),
             )
             output = await self.llm_client.send(
-                list(conversation),
+                list(context.messages),
                 tools=tools,
             )
             logger.info(
@@ -86,22 +91,9 @@ class AgentLoop:
                 len(output.tool_calls),
                 iteration,
             )
-            conversation.append(
-                {
-                    "role": "assistant",
-                    "content": output.content,
-                    "tool_calls": [
-                        {
-                            "id": tool_call.id,
-                            "type": "function",
-                            "function": {
-                                "name": tool_call.name,
-                                "arguments": json.dumps(tool_call.arguments),
-                            },
-                        }
-                        for tool_call in output.tool_calls
-                    ],
-                }
+            await context.add_tool_request_message(
+                tool_calls=output.tool_calls,
+                content=output.content,
             )
 
             for tool_call in output.tool_calls:
@@ -125,12 +117,9 @@ class AgentLoop:
                     tool_call.name,
                     tool_result,
                 )
-                conversation.append(
-                    {
-                        "role": "tool",
-                        "tool_call_id": tool_call.id,
-                        "content": tool_result,
-                    }
+                await context.add_tool_result_message(
+                    tool_call_id=tool_call.id,
+                    content=tool_result,
                 )
 
         logger.error(

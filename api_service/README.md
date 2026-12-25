@@ -58,7 +58,7 @@ Returns `201 Created` with the conversation (`id`, `title`, `created_at`, `updat
 }
 ```
 
-Creates a `user` message, loads all messages in the conversation oldest-to-latest, passes `[{"role": ..., "content": ...}]` to `AgentLoop.run()` along with the registered tool definitions (currently `WeatherTool`), executes any tool calls, saves the final reply as an `assistant` message, and returns that assistant message with `201 Created` (`id`, `conversation_id`, `role`, `content`, `created_at`, `updated_at`).
+Creates a `user` message through `ConversationContext`, loads stored conversation messages (including `tool_request` and `tool_response` rows) into OpenAI format, runs `AgentLoop` with the registered tool definitions, persists each tool request/result and the final assistant reply through `ConversationContext`, and returns that assistant message with `201 Created` (`id`, `conversation_id`, `role`, `content`, `created_at`, `updated_at`).
 
 Returns `404` if the conversation does not exist, `422` for blank content, and `502` if the LLM fails. The user message remains saved if the LLM call fails.
 
@@ -113,7 +113,9 @@ Controller (app/api/routes)
 
 ## Agent Loop
 
-`AgentLoop(registry, llm_client).run(messages)` orchestrates tool use:
+`ConversationContext` owns the agent message list and persists `user`, `assistant`, `tool_request`, and `tool_response` messages through `MessageRepository`. Tool requests/results are stored as JSON payloads so they can be reconstructed into OpenAI `tool_calls` and `role="tool"` messages when loading conversation history.
+
+`AgentLoop.run(messages_or_context)` takes an existing `ConversationContext` (or wraps a message list) and orchestrates tool use:
 
 1. Sends the conversation plus `registry.definitions()` to `LLMClient.send()`.
 2. If the LLM returns `type="tool_call"` with `tool_calls`, appends an assistant message containing those tool calls, executes each tool via the registry, and appends one `role="tool"` message per tool call (`tool_call_id` + result content).
@@ -181,6 +183,7 @@ If a non-empty `tools` list is passed, the client sends `tools=...` and `tool_ch
 
 ```text
 app/
+  agent/context.py               # ConversationContext message history helper
   agent/loop.py                  # AgentLoop (LLM + tool execution loop)
   api/dependencies.py            # Wires DB -> repository -> service
   api/routes/                    # Controllers (health, conversations)

@@ -2,7 +2,7 @@ from uuid import UUID
 
 from loguru import logger
 
-from app.agent import AgentLoop
+from app.agent import AgentLoop, ConversationContext
 from app.core.llm import LLMClient
 from app.models import Message, MessageRole
 from app.repositories.conversation_repository import ConversationRepository
@@ -54,32 +54,29 @@ class MessageService:
             conversation.title,
         )
 
-        user_message = await self.message_repository.create(
+        context = await ConversationContext.load(
             conversation_id=conversation_id,
-            role=MessageRole.USER,
-            content=content,
+            message_repository=self.message_repository,
         )
+        logger.info(
+            "Loaded {} messages for conversation_id={}",
+            len(context.messages),
+            conversation_id,
+        )
+
+        user_message = await context.add_user_message(content)
+        if user_message is None:
+            raise RuntimeError(
+                "Message repository is required to persist messages"
+            )
         logger.info(
             "Saved user message message_id={} conversation_id={}",
             user_message.id,
             conversation_id,
         )
+        logger.debug("Prepared LLM messages={!r}", context.messages)
 
-        messages = await self.message_repository.list_by_conversation(
-            conversation_id
-        )
-        logger.info(
-            "Loaded {} messages for conversation_id={}",
-            len(messages),
-            conversation_id,
-        )
-        llm_messages = [
-            {"role": message.role.value, "content": message.content}
-            for message in messages
-        ]
-        logger.debug("Prepared LLM messages={!r}", llm_messages)
-
-        output = await self.agent_loop.run(llm_messages)
+        output = await self.agent_loop.run(context)
         logger.info(
             "Agent loop finished conversation_id={} output_type={}",
             conversation_id,
@@ -95,11 +92,11 @@ class MessageService:
             raise LLMGenerationError(error)
         logger.debug("Assistant reply content={!r}", output.content)
 
-        assistant_message = await self.message_repository.create(
-            conversation_id=conversation_id,
-            role=MessageRole.ASSISTANT,
-            content=output.content,
-        )
+        assistant_message = await context.add_assistant_message(output.content)
+        if assistant_message is None:
+            raise RuntimeError(
+                "Message repository is required to persist messages"
+            )
         logger.info(
             "Saved assistant message message_id={} conversation_id={}",
             assistant_message.id,

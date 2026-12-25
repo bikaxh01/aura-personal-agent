@@ -209,3 +209,40 @@ async def test_create_message_executes_tool_and_returns_final_reply(
         "humidity_percent": 45,
         "wind_kph": 10,
     }
+
+    session_factory: async_sessionmaker = test_app.state.session_factory
+    async with session_factory() as session:
+        result = await session.execute(
+            select(Message)
+            .where(Message.conversation_id == UUID(conversation["id"]))
+            .order_by(Message.created_at.asc())
+        )
+        stored_messages = list(result.scalars().all())
+
+    assert [message.role for message in stored_messages] == [
+        MessageRole.USER,
+        MessageRole.TOOL_REQUEST,
+        MessageRole.TOOL_RESPONSE,
+        MessageRole.ASSISTANT,
+    ]
+    assert stored_messages[0].content == "Weather in Lisbon?"
+    assert json.loads(stored_messages[1].content) == {
+        "content": None,
+        "tool_calls": [
+            {
+                "id": "call_1",
+                "name": "get_weather",
+                "arguments": {"city": "Lisbon"},
+            }
+        ],
+    }
+    tool_response_payload = json.loads(stored_messages[2].content)
+    assert tool_response_payload["tool_call_id"] == "call_1"
+    assert json.loads(tool_response_payload["content"]) == {
+        "city": "Lisbon",
+        "temperature_c": 22,
+        "condition": "Sunny",
+        "humidity_percent": 45,
+        "wind_kph": 10,
+    }
+    assert stored_messages[3].content == "It is sunny in Lisbon."
